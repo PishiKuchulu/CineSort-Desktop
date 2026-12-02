@@ -48,9 +48,16 @@ compose.desktop {
             // macOS DMG validation requires MAJOR > 0, so the desktop
             // line starts at 1.0.0 (a 0.x packageVersion fails the
             // whole build at configuration time — CI run #1).
-            packageVersion = "1.1.2"
+            packageVersion = "1.1.3"
             description = "Organize movie and series files into a clean library"
             vendor = "PishiKuchulu"
+            // The jlink runtime image must include jdk.unsupported:
+            // DataStore Preferences serializes through protobuf-javalite,
+            // whose UnsafeUtil needs sun.misc.Unsafe at first use. Without
+            // this module the shipped app dies at startup with
+            // NoClassDefFoundError: sun/misc/Unsafe (v1.1.2 on Windows).
+            // modules(...) only appends — the plugin's default set stays.
+            modules("jdk.unsupported")
         }
     }
 }
