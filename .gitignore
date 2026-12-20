@@ -1,0 +1,8 @@
+/target/
+/cinesort-data/
+*.exe
+*.pdb
+*.o
+*.res
+.DS_Store
+Thumbs.db

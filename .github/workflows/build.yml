@@ -1,0 +1,48 @@
+name: Build Portable Windows EXE
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    name: Test & Build CineSort.exe (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC environment (for rc.exe icon embedding)
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build single-file portable CineSort.exe
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked
+
+      - name: Prepare portable artifact & SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/CineSort.exe dist/CineSort.exe
+          $hash = (Get-FileHash dist/CineSort.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CineSort.exe" | Set-Content -NoNewline dist/CineSort.exe.sha256
+          Get-ChildItem dist
+
+      - name: Upload portable CineSort.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CineSort-Portable-Windows-x64
+          path: dist/
+          if-no-files-found: error

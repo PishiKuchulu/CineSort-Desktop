@@ -1,0 +1,73 @@
+name: Release Portable CineSort
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Portable Release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          $cargoVer = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v$cargoVer" }
+          $ver = $tag.TrimStart('v', 'V')
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building release $tag (version $ver)"
+
+      - name: Set up MSVC environment (for rc.exe icon embedding)
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build single-file portable CineSort.exe
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked
+
+      - name: Package versioned EXE & SHA-256 sidecar
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $exeName = "CineSort-$env:VERSION.exe"
+          Copy-Item target/release/CineSort.exe "release-assets/$exeName"
+          $hash = (Get-FileHash "release-assets/$exeName" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $exeName" | Set-Content -NoNewline "release-assets/$exeName.sha256"
+          Get-ChildItem release-assets
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if gh release view "${TAG}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "${TAG}" release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "CineSort Desktop ${TAG} (Portable)" \
+              --notes "Single-file portable Windows edition of **CineSort Desktop** (Rust + Iced), with SHA-256 checksum sidecar."
+          fi
